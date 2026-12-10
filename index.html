@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>אמת או חובה</title>
+<meta name="description" content="משחק אמת או חובה עם בקבוק מסתובב. כל אחד משחק מהטלפון שלו עם קוד חדר, בלי הרשמה.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#1a0610;--tbl:#2b0b1a;--card:#341024;--ink:#fff3f6;--mut:#c99aac;--pink:#ff3d7f;--yel:#ffd23f;--line:#4c1a33}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(120% 80% at 50% 0%,#3a0c22,var(--bg) 60%);background-attachment:fixed;color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+h1,h2,.big{font-family:"Secular One",Rubik,sans-serif;font-weight:400;line-height:1.05;margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:48px;border:0;border-radius:14px;padding:10px 18px;cursor:pointer;font-weight:700;background:var(--line);transition:transform .15s}
+button:active{transform:scale(.97)}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.pri{background:var(--pink);color:#fff}.yel{background:var(--yel);color:#2a0a16}
+input,textarea{width:100%;font-size:17px;background:#12040b;border:2px solid var(--line);border-radius:14px;padding:12px 14px}
+.wrap{max-width:520px;margin:0 auto;padding:20px 16px 40px}
+.hide{display:none!important}
+.mut{color:var(--mut)}
+.net{text-align:center;color:var(--yel);font-size:14px;min-height:20px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.hero{text-align:center;padding:18px 0 8px}
+.hero h1{font-size:clamp(40px,12vw,58px)}
+.hero h1 b{color:var(--yel);font-weight:400}.hero h1 i{color:var(--pink);font-style:normal}
+.hero svg{width:92px;height:auto;margin:14px auto 4px;display:block;animation:wob 3s ease-in-out infinite}
+@keyframes wob{50%{transform:rotate(25deg)}}
+.form{display:grid;gap:12px;margin-top:18px}
+.or{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:14px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.code-in{text-align:center;letter-spacing:.3em;font-size:22px;font-weight:700}
+.msg{min-height:24px;text-align:center;color:var(--yel);font-size:15px}
+
+.codebox{background:var(--tbl);border:2px dashed var(--pink);border-radius:22px;text-align:center;padding:18px;margin:14px 0}
+.codebox .big{font-size:64px;letter-spacing:.12em;color:var(--yel);direction:ltr}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}
+.chip{display:flex;align-items:center;gap:6px;background:var(--card);border-radius:99px;padding:8px 14px;font-weight:500}
+.chip.me{outline:2px solid var(--yel)}.chip.off{opacity:.5}
+.chip button{min-height:28px;padding:0 8px;background:none;color:var(--mut);font-size:18px}
+.lvl{display:flex;gap:8px;margin:8px 0 18px}.lvl button{flex:1;background:var(--card)}.lvl button.on{background:var(--yel);color:#2a0a16}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ghost{background:none;color:var(--mut);font-weight:500;min-height:40px;padding:6px 10px}
+.note{background:#ffd23f1a;border-radius:14px;padding:10px 14px;font-size:14px;color:var(--yel);margin-bottom:14px}
+
+.table{position:relative;width:min(92vw,440px);aspect-ratio:1;margin:10px auto 6px}
+.table::before{content:"";position:absolute;inset:11%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#4a1430,var(--tbl) 70%);box-shadow:inset 0 -10px 30px #0008,0 20px 40px #0006}
+.seat{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:3px;width:84px;text-align:center;transition:transform .3s}
+.seat.off{opacity:.4}
+.av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:20px;background:var(--card);border:3px solid var(--line)}
+.seat .n{font-size:13px;font-weight:500;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seat.turn .av{border-color:var(--yel)}
+.seat.hit .av{border-color:var(--pink);background:var(--pink);color:#fff;box-shadow:0 0 0 6px #ff3d7f44}
+.seat.hit{transform:translate(-50%,-50%) scale(1.15)}
+.btl{position:absolute;left:50%;top:50%;width:13%;height:44%;margin:-22% 0 0 -6.5%;transform-origin:50% 50%;filter:drop-shadow(0 6px 6px #0009)}
+.btl.go{transition:transform 4s cubic-bezier(.12,.6,.18,1)}
+.act{background:var(--card);border-radius:24px;padding:18px;text-align:center;display:grid;gap:12px}
+.act .big{font-size:clamp(26px,7vw,34px)}
+.tag{justify-self:center;border-radius:99px;padding:4px 14px;font-weight:700;font-size:14px}
+.tag.truth{background:var(--yel);color:#2a0a16}.tag.dare{background:var(--pink);color:#fff}
+.q{font-size:22px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two button{min-height:64px;font-size:20px}
+textarea{min-height:96px;resize:vertical}
+.score{margin-top:18px}.score h3{font-size:15px;color:var(--mut);margin:0 0 8px;font-weight:500}
+.srow{display:flex;justify-content:space-between;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}
+.srow span:last-child{white-space:nowrap}
+</style>
+</head>
+<body>
+
+<section id="home" class="wrap">
+  <div class="hero">
+    <svg viewBox="0 0 60 200" aria-hidden="true"><use href="#bottle"/></svg>
+    <h1><b>אמת</b> או <i>חובה</i></h1>
+    <p class="mut">מסובבים בקבוק, ומי שהוא עוצר עליו צריך לבחור</p>
+  </div>
+  <div class="form">
+    <label for="nm" class="mut">איך קוראים לך?</label>
+    <input id="nm" maxlength="16" placeholder="השם שלך" autocomplete="nickname">
+    <button id="create" class="pri">פתח חדר חדש</button>
+    <div class="or">או הצטרף לחברים</div>
+    <div class="row">
+      <input id="cd" class="code-in" inputmode="numeric" maxlength="4" placeholder="קוד">
+      <button id="join" class="yel">הצטרף</button>
+    </div>
+    <div id="msg" class="msg"></div>
+  </div>
+</section>
+
+<section id="lobby" class="wrap hide">
+  <div class="top"><h2 style="font-size:30px">החדר שלכם</h2><button class="ghost" data-leave>יציאה</button></div>
+  <div class="net" data-net></div>
+  <div class="codebox"><div class="mut">שלחו לחברים את הלינק ואת הקוד</div><div class="big" id="lcode">----</div>
+    <button id="copy" class="ghost">העתק הזמנה</button></div>
+  <div class="mut" id="lcount">שחקנים בחדר</div>
+  <div class="chips" id="lplayers"></div>
+  <div id="hostbox">
+    <div class="note">📱 הטלפון שלך מחזיק את החדר. השאר את המשחק פתוח על המסך עד שתסיימו.</div>
+    <div class="mut">רמת השאלות במאגר</div>
+    <div class="lvl"><button data-lvl="light">קליל ומצחיק</button><button data-lvl="spicy">נועז 🔥</button></div>
+    <button id="start" class="pri" style="width:100%">התחילו לשחק</button>
+  </div>
+  <p id="waitHost" class="mut hide" style="text-align:center">מחכים שמי שפתח את החדר יתחיל…</p>
+</section>
+
+<section id="game" class="wrap hide" style="padding-top:12px">
+  <div class="top"><div class="mut">חדר <b id="gcode" style="color:var(--yel)"></b></div><button class="ghost" data-leave>יציאה</button></div>
+  <div class="net" data-net></div>
+  <div class="table" id="table">
+    <svg class="btl" id="btl" viewBox="0 0 60 200" aria-hidden="true"><use href="#bottle"/></svg>
+  </div>
+  <div class="act" id="act" aria-live="polite"></div>
+  <div class="score"><h3>לוח תוצאות: ✓ ביצע · 🐔 ויתר</h3><div id="score"></div></div>
+</section>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gl" x1="0" x2="1"><stop offset="0" stop-color="#0f6b4a"/><stop offset=".45" stop-color="#2fbf86"/><stop offset="1" stop-color="#0a4a33"/></linearGradient>
+    <symbol id="bottle" viewBox="0 0 60 200">
+      <rect x="22" y="2" width="16" height="12" rx="3" fill="#ffd23f"/>
+      <path d="M23 14h14v40c0 10 19 22 19 42v90a10 10 0 0 1-10 10H14A10 10 0 0 1 4 186V96c0-20 19-32 19-42z" fill="url(#gl)"/>
+      <rect x="4" y="112" width="52" height="44" fill="#ff3d7f"/>
+      <path d="M13 104v76" stroke="#fff" stroke-opacity=".45" stroke-width="5" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rid=()=>Math.random().toString(36).slice(2,10);
+const BANK={
+ light:{
+  truth:["מה הדבר הכי מביך שקרה לך מול אנשים?","על מה שיקרת לאחרונה?","מה ההרגל הכי מוזר שלך?","מי בחדר הכי מצחיק לדעתך?","מה הדבר האחרון שחיפשת בגוגל?","מה הפחד הכי מטופש שלך?","עם מי מהחדר היית מתחלף בחיים ליום אחד, ולמה?","איזה שיר אתה שומע בסתר?","מה הדבר הכי ילדותי שאתה עדיין עושה?","מתי בכית בפעם האחרונה?","מה הדבר הכי מיותר שקנית?","מי היה הקראש הראשון שלך?","מה הכינוי הכי מביך שהיה לך?","מה המאכל שאתה אוכל בסתר באמצע הלילה?","אם היית מוחק אפליקציה אחת מהטלפון לתמיד, איזו?"],
+  dare:["דבר במבטא רוסי עד התור הבא שלך","עשה 15 שכיבות סמיכה","שיר את הפזמון של השיר האחרון ששמעת","עשה חיקוי של מישהו בחדר עד שינחשו מי זה","רקוד 30 שניות בלי מוזיקה","דבר רק בשאלות עד התור הבא שלך","תן פרזנטציה של 30 שניות על הגרב שלך","תן לקבוצה לבחור לך כינוי לשלושה סיבובים","הראה לכולם את התמונה האחרונה בגלריה","תעשה קול של תרנגולת בכל פעם שמישהו אומר 'חובה' עד התור הבא","קרא בקול דרמטי את ההודעה האחרונה ששלחת","עמוד על רגל אחת עד התור הבא שלך","ספר בדיחה. אם אף אחד לא צוחק, עוד אחת","שלח 🦄 לאיש קשר השלישי בוואטסאפ בלי שום הסבר","עשה סלפי עם הפרצוף הכי מכוער שאתה יכול ותראה לכולם"]
+ },
+ spicy:{
+  truth:["את מי מהחדר היית מזמין לדייט?","מה הדבר הכי נועז שעשית בחיים?","ספר על הדייט הכי גרוע שהיה לך","על מי היה לך קראש בלי שהוא ידע?","מה ההודעה הכי מביכה ששלחת למישהו שמצא חן בעיניך?","במה אתה הכי מקנא אצל מישהו בחדר?","מה השקר הכי גדול שסיפרת להורים?","מה הדבר הכי מטורף שעשית בשביל מישהו שאהבת?","יש מישהו מהעבר שאתה עדיין חושב עליו לפעמים?","מה הדבר שהכי לא היית רוצה שמישהו פה יגלה?","תן ציון מ-1 עד 10 לסטייל של השחקן מימינך, ותסביר","מה הדבר הכי לא בסדר שעשית ולא נתפסת?","את מי מהחדר היית לוקח איתך לאי בודד?","מה הדבר הכי מביך בהיסטוריית החיפושים שלך?","מה הדבר הראשון ששמת לב אליו אצל מישהו פה?"],
+  dare:["תגיד לכל אחד בחדר מחמאה אחת אמיתית","תתקשר למישהו ותשיר לו 'יום הולדת שמח'","תן לשחקן שמולך לעשות לך תסרוקת","הראה לכולם את 5 החיפושים האחרונים שלך בגוגל","תן לקבוצה לגלול באינסטגרם שלך 20 שניות","שלח 'חשבתי עליך היום' לאיש הקשר החמישי בוואטסאפ","הצג הצעת נישואין דרמטית לשחקן מימינך","תן לשחקן שסובב לבחור תמונה מהגלריה שלך ולהראות (מותר לך לפסול אחת)","העלה סטורי שהקבוצה בוחרת ל-15 דקות","החלף משהו שאתה לובש עם השחקן משמאלך עד התור הבא","ספר בקול איך הייתה הנשיקה הראשונה שלך, בתור שדר ספורט","תן למישהו אחד לשלוח הודעה מהטלפון שלך (אתה מאשר לפני שליחה)","שחק 30 שניות כאילו אתה מתחיל עם הכרית","תעשה ריקוד טיקטוק שהקבוצה בוחרת","קרא בקול את ההודעה האחרונה ששלחת למשפחה"]
+ }
+};
+
+/* ---------- connection layer: the host's phone holds the room, everyone else connects to it (PeerJS / WebRTC) ---------- */
+const PREFIX='emet-o-hova-r7k2-';
+const OPTS=window.PEER_OPTS||{};
+let peer=null,isHost=false,code=null,room=null,hostConn=null,joining=false,wake=null;
+const conns=new Map(); // host: conn -> player id
+let lastSpin=null,rot=0,revealAt=0,draft='';
+
+let me={};try{me=JSON.parse(localStorage.getItem('tod-me'))||{}}catch{}
+if(!me.id)me.id=rid()+Date.now().toString(36).slice(-4);
+const save=()=>{try{localStorage.setItem('tod-me',JSON.stringify(me))}catch{}};save();
+$('#nm').value=me.name||'';
+const urlCode=new URLSearchParams(location.search).get('room');
+if(urlCode&&/^\d{4}$/.test(urlCode))$('#cd').value=urlCode;
+
+const msg=t=>{$('#msg').textContent=t};
+const net=t=>document.querySelectorAll('[data-net]').forEach(e=>e.textContent=t||'');
+const show=id=>{for(const s of ['home','lobby','game'])$('#'+s).classList.toggle('hide',s!==id)};
+const players=()=>room?.players||[];
+const P=id=>players().find(p=>p.id===id);
+const nm=id=>P(id)?.name||'מישהו';
+const here=id=>!!P(id)&&P(id).on!==false;
+function toast(t){if(!$('#game').classList.contains('hide')){const p=document.createElement('p');p.className='mut';p.textContent=t;$('#act').append(p)}else msg(t)}
+const busy=b=>{$('#create').disabled=b;$('#join').disabled=b};
+
+function nameOk(){const n=$('#nm').value.trim();if(!n){msg('קודם תכתבו שם');$('#nm').focus();return false}me.name=n.slice(0,16);save();return true}
+function killPeer(){try{peer&&peer.destroy()}catch{}peer=null;hostConn=null;conns.clear()}
+
+/* ----- host ----- */
+function hostRoom(c,restored,tries=0){
+  killPeer();isHost=true;code=c;
+  const p=new Peer(PREFIX+c,OPTS);peer=p;
+  p.on('open',()=>{
+    if(!restored)room={host:me.id,phase:'lobby',turn:me.id,level:'light',players:[{id:me.id,name:me.name,joined:Date.now(),done:0,chicken:0,on:true}]};
+    else room.players.forEach(x=>x.on=x.id===me.id);
+    net('');busy(false);keepAwake();broadcast();
+  });
+  p.on('connection',cn=>{
+    cn.on('data',d=>onHostData(cn,d));
+    cn.on('close',()=>{const id=conns.get(cn);conns.delete(cn);const x=P(id);if(x&&![...conns.values()].includes(id)){x.on=false;broadcast()}});
+    cn.on('error',e=>console.warn(e));
+  });
+  p.on('disconnected',()=>{if(peer===p&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch{}},1500)});
+  p.on('error',e=>{
+    if(peer!==p)return;
+    if(e.type==='unavailable-id'){
+      if(restored&&tries<20){net('משחזר את החדר…');setTimeout(()=>hostRoom(c,true,tries+1),3000);return}
+      if(!restored&&tries<6){hostRoom(String(1000+Math.floor(Math.random()*9000)),false,tries+1);return}
+    }
+    if(['network','server-error','socket-error','socket-closed'].includes(e.type)&&room){net('החיבור לרשת נפל, מנסה שוב…');return}
+    if(!room){killPeer();isHost=false;code=null;busy(false);msg('לא הצלחתי לפתוח חדר. בדקו את האינטרנט ונסו שוב.')}
+  });
+}
+function onHostData(cn,d){
+  if(!d||typeof d!=='object')return;
+  if(d.t==='join'){
+    const id=String(d.id||'').slice(0,40),name=String(d.name||'').trim().slice(0,16)||'שחקן';
+    if(!id)return;
+    let x=P(id);
+    if(!x){if(players().length>=16){cn.send({t:'full'});return}x={id,name,joined:Date.now(),done:0,chicken:0};room.players.push(x)}
+    x.name=name;x.on=true;conns.set(cn,id);broadcast();return;
+  }
+  const id=conns.get(cn);if(id&&P(id))apply(d,id);
+}
+function apply(a,pid){
+  const R=room;if(!R)return;
+  const reset=t=>Object.assign(R,{phase:'spin',turn:t,target:null,choice:null,q:null});
+  switch(a.t){
+    case 'level':if(pid===R.host)R.level=a.v==='spicy'?'spicy':'light';break;
+    case 'start':if(pid===R.host&&players().length>=2)reset(pid);break;
+    case 'spin':if(R.phase==='spin'&&R.turn===pid&&a.target!==pid&&P(a.target))Object.assign(R,{phase:'choose',target:a.target,choice:null,q:null,spin:{id:rid(),rot:+a.rot||0}});break;
+    case 'choose':if(R.phase==='choose'&&R.target===pid&&(a.v==='truth'||a.v==='dare'))Object.assign(R,{phase:'ask',choice:a.v});break;
+    case 'send':if(R.phase==='ask'&&R.turn===pid&&String(a.v||'').trim())Object.assign(R,{phase:'do',q:String(a.v).trim().slice(0,220)});break;
+    case 'finish':if(R.phase==='do'&&R.target===pid){const x=P(pid),k=a.v==='chicken'?'chicken':'done';x[k]=(x[k]||0)+1;reset(pid)}break;
+    case 'skip':{const nx=here(R.target)?R.target:here(R.turn)?R.turn:players().find(x=>x.on!==false)?.id;if(nx&&R.phase!=='lobby')reset(nx);break}
+    case 'kick':if(pid===R.host&&a.v!==R.host){for(const[cn,id]of conns)if(id===a.v){try{cn.send({t:'kicked'})}catch{}conns.delete(cn);setTimeout(()=>cn.close(),300)}R.players=R.players.filter(x=>x.id!==a.v)}break;
+    case 'leave':R.players=R.players.filter(x=>x.id!==pid);for(const[cn,id]of conns)if(id===pid)conns.delete(cn);break;
+  }
+  if(R.phase!=='lobby'&&R.phase!=='spin'&&!P(R.target))reset(here(R.turn)?R.turn:R.host);
+  if(R.phase==='spin'&&!P(R.turn))reset(R.host);
+  broadcast();
+}
+function broadcast(){
+  try{localStorage.setItem('tod-host',JSON.stringify({code,room,at:Date.now()}))}catch{}
+  for(const cn of conns.keys())if(cn.open)try{cn.send({t:'state',room})}catch{}
+  render();
+}
+async function keepAwake(){try{if('wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>wake=null)}}catch{}}
+
+/* ----- guest ----- */
+function joinRoom(c,quiet){
+  if(!/^\d{4}$/.test(c)){if(!quiet)msg('הקוד הוא 4 ספרות');return}
+  killPeer();isHost=false;code=c;joining=true;busy(true);if(!quiet)msg('מתחבר לחדר…');
+  const p=new Peer(OPTS);peer=p;
+  const fail=t=>{if(peer!==p)return;killPeer();code=null;joining=false;busy(false);try{localStorage.removeItem('tod-room')}catch{}show('home');msg(t)};
+  const to=setTimeout(()=>{if(joining&&peer===p)fail('לא הצלחתי להתחבר לחדר. בדקו את הקוד ושהחדר עדיין פתוח.')},15000);
+  p.on('open',()=>connect(p));
+  p.on('disconnected',()=>{if(peer===p&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch{}},1500)});
+  p.on('error',e=>{
+    if(peer!==p)return;
+    if(e.type==='peer-unavailable'){if(joining){clearTimeout(to);fail(room?'החדר נסגר':'לא מצאתי חדר עם הקוד הזה')}else{net('המארח לא מחובר כרגע, מנסה שוב…');setTimeout(()=>peer===p&&connect(p),4000)}return}
+    if(joining&&!room){clearTimeout(to);fail('לא הצלחתי להתחבר. בדקו את האינטרנט ונסו שוב.')}
+    else net('החיבור נפל, מנסה שוב…');
+  });
+}
+function connect(p){
+  if(peer!==p)return;
+  const cn=p.connect(PREFIX+code,{reliable:true});hostConn=cn;
+  cn.on('open',()=>{cn.send({t:'join',id:me.id,name:me.name});net('')});
+  cn.on('data',d=>{
+    if(!d||hostConn!==cn)return;
+    if(d.t==='state'){joining=false;busy(false);msg('');try{localStorage.setItem('tod-room',code)}catch{}room=d.room;if(!P(me.id)){leave(true,'יצאת מהחדר');return}render()}
+    else if(d.t==='kicked')leave(true,'הוצאת מהחדר');
+    else if(d.t==='closed')leave(true,'מי שפתח את החדר סגר אותו');
+    else if(d.t==='full')leave(true,'החדר מלא');
+  });
+  cn.on('close',()=>{if(hostConn===cn&&peer===p&&code){net('החיבור נפל, מתחבר מחדש…');setTimeout(()=>{if(hostConn===cn&&peer===p&&code)connect(p)},2500)}});
+}
+function send(a){
+  if(isHost){apply(a,me.id);return}
+  if(hostConn&&hostConn.open){try{hostConn.send(a);return}catch{}}
+  toast('אין חיבור לחדר כרגע, נסו עוד רגע');
+}
+
+/* ----- leave / resume ----- */
+function leave(silent,why){
+  if(!silent&&code){
+    if(isHost&&!confirm('אם תצא, החדר ייסגר לכולם. לצאת?'))return;
+    if(isHost)for(const cn of conns.keys())try{cn.send({t:'closed'})}catch{}
+    else send({t:'leave'});
+  }
+  const p=peer;peer=null;setTimeout(()=>{try{p&&p.destroy()}catch{}},400);
+  hostConn=null;conns.clear();
+  try{localStorage.removeItem('tod-room');localStorage.removeItem('tod-host')}catch{}
+  try{wake&&wake.release()}catch{}
+  code=null;room=null;isHost=false;joining=false;lastSpin=null;busy(false);net('');show('home');msg(why||'');
+}
+document.querySelectorAll('[data-leave]').forEach(b=>b.onclick=()=>leave(false));
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||!peer)return;
+  if(isHost)keepAwake();
+  if(peer.disconnected&&!peer.destroyed)try{peer.reconnect()}catch{}
+  if(!isHost&&code&&(!hostConn||!hostConn.open)&&peer.open)connect(peer);
+});
+if(typeof Peer==='undefined'){busy(true);msg('לא הצלחתי לטעון את המשחק. בדקו את האינטרנט ורעננו.')}
+else if(me.name){
+  let h=null;try{h=JSON.parse(localStorage.getItem('tod-host'))}catch{}
+  let g=null;try{g=localStorage.getItem('tod-room')}catch{}
+  if(h&&h.room&&h.room.host===me.id&&Date.now()-h.at<3*3600e3){room=h.room;busy(true);net('משחזר את החדר…');hostRoom(h.code,true)}
+  else if(g&&(!urlCode||urlCode===g))joinRoom(g,true);
+}
+
+/* ---------- UI ---------- */
+$('#create').onclick=()=>{if(!nameOk())return;busy(true);msg('פותח חדר…');room=null;hostRoom(String(1000+Math.floor(Math.random()*9000)),false)};
+$('#join').onclick=()=>nameOk()&&joinRoom($('#cd').value.trim());
+$('#cd').addEventListener('keydown',e=>{if(e.key==='Enter')$('#join').click()});
+$('#copy').onclick=async()=>{const u=location.href.split(/[?#]/)[0]+'?room='+code;const t=`בואו לשחק אמת או חובה! הקוד של החדר: ${code}\n${u}`;
+  try{if(navigator.share){await navigator.share({text:t});return}await navigator.clipboard.writeText(t);$('#copy').textContent='הועתק ✓'}catch{$('#copy').textContent='הקוד: '+code}};
+document.querySelectorAll('[data-lvl]').forEach(b=>b.onclick=()=>send({t:'level',v:b.dataset.lvl}));
+$('#start').onclick=()=>send({t:'start'});
+
+function render(){
+  if(!room||!code)return;
+  if(room.phase==='lobby'){show('lobby');renderLobby()}else{show('game');renderGame()}
+}
+function renderLobby(){
+  $('#lcode').textContent=code;
+  const host=room.host===me.id,ps=players();
+  $('#lcount').textContent=`שחקנים בחדר (${ps.length})`;
+  $('#lplayers').innerHTML=ps.map(p=>`<span class="chip${p.id===me.id?' me':''}${p.on===false?' off':''}">${esc(p.name)}${p.id===room.host?' 👑':''}${host&&p.id!==me.id?`<button data-kick="${esc(p.id)}" aria-label="הוצא">×</button>`:''}</span>`).join('');
+  $('#lplayers').querySelectorAll('[data-kick]').forEach(b=>b.onclick=()=>send({t:'kick',v:b.dataset.kick}));
+  $('#hostbox').classList.toggle('hide',!host);$('#waitHost').classList.toggle('hide',host);
+  document.querySelectorAll('[data-lvl]').forEach(b=>b.classList.toggle('on',b.dataset.lvl===(room.level||'light')));
+  $('#start').disabled=ps.length<2;$('#start').textContent=ps.length<2?'מחכים לעוד שחקנים…':'התחילו לשחק';
+}
+function renderGame(){
+  $('#gcode').textContent=code;
+  const ps=players(),n=ps.length,tbl=$('#table');
+  tbl.querySelectorAll('.seat').forEach(e=>e.remove());
+  const revealed=Date.now()>=revealAt;
+  ps.forEach((p,i)=>{const a=i*2*Math.PI/n,x=50+45*Math.sin(a),y=50-45*Math.cos(a);
+    const d=document.createElement('div');d.className='seat'+(p.id===room.turn?' turn':'')+(p.on===false?' off':'')+(revealed&&room.target===p.id&&room.phase!=='spin'?' hit':'');
+    d.style.left=x+'%';d.style.top=y+'%';
+    d.innerHTML=`<div class="av">${esc([...p.name][0]||'?')}</div><div class="n">${esc(p.id===me.id?p.name+' (את/ה)':p.name)}</div>`;tbl.append(d)});
+  const b=$('#btl');
+  if(room.spin&&room.spin.id!==lastSpin){
+    const first=lastSpin===null;lastSpin=room.spin.id;rot=room.spin.rot;
+    if(first){b.classList.remove('go');revealAt=0}else{b.classList.add('go');revealAt=Date.now()+4200;setTimeout(render,4300)}
+    b.style.transform=`rotate(${rot}deg)`;
+  }
+  renderAct(Date.now()>=revealAt);
+  $('#score').innerHTML=[...ps].sort((x,y)=>(y.done||0)-(x.done||0)).map(p=>`<div class="srow"><span>${esc(p.name)}${p.on===false?' 💤':''}</span><span>✓ ${p.done||0} · 🐔 ${p.chicken||0}</span></div>`).join('');
+}
+function spin(){
+  const ps=players(),others=ps.filter(p=>p.id!==me.id&&p.on!==false);
+  if(!others.length){toast('אין עוד שחקנים מחוברים');return}
+  const t=others[Math.floor(Math.random()*others.length)],i=ps.indexOf(t),n=ps.length;
+  const base=i*360/n,jit=(Math.random()-.5)*Math.min(16,240/n/2);
+  const r=Math.ceil((rot+1)/360)*360+360*(4+Math.floor(Math.random()*3))+base+jit;
+  send({t:'spin',target:t.id,rot:r});
+}
+function renderAct(rev){
+  const a=$('#act'),ph=room.phase,turn=room.turn,tg=room.target,iTurn=turn===me.id,iTg=tg===me.id;
+  const gone=(ph==='spin'&&!here(turn))||(ph!=='spin'&&(!here(tg)||!here(turn)));
+  let h='';
+  if(ph==='spin'||!rev){
+    if(!rev)h=`<div class="big">הבקבוק מסתובב…</div>`;
+    else if(iTurn)h=`<div class="big">התור שלך!</div><button id="spinB" class="pri" style="min-height:64px;font-size:22px">סובב את הבקבוק</button>`;
+    else h=`<div class="big">${esc(nm(turn))} מסובב/ת</div><p class="mut">מחכים לסיבוב…</p>`;
+  }else if(ph==='choose'){
+    if(iTg)h=`<div class="big">הבקבוק עלייך!</div><p class="mut">${esc(nm(turn))} שואל/ת: אמת או חובה?</p><div class="two"><button class="yel" data-ch="truth">אמת</button><button class="pri" data-ch="dare">חובה</button></div>`;
+    else h=`<div class="big">הבקבוק על ${esc(nm(tg))}!</div><p class="mut">${iTurn?'שאל/י':esc(nm(turn))+' שואל/ת'}: אמת או חובה?</p><p class="mut">מחכים לבחירה…</p>`;
+  }else if(ph==='ask'){
+    const tag=`<span class="tag ${room.choice}">${room.choice==='truth'?'אמת':'חובה'}</span>`;
+    if(iTurn)h=`${tag}<div class="big">${esc(nm(tg))} בחר/ה ${room.choice==='truth'?'אמת':'חובה'}</div>
+      <textarea id="qt" maxlength="220" placeholder="${room.choice==='truth'?'כתוב/י שאלה':'כתוב/י משימה'}"></textarea>
+      <div class="two"><button id="idea" class="ghost" style="background:var(--line);color:var(--ink)">תן לי רעיון 🎲</button><button id="send" class="pri">שלח</button></div>`;
+    else h=`${tag}<div class="big">${esc(nm(tg))} בחר/ה ${room.choice==='truth'?'אמת':'חובה'}</div><p class="mut">${esc(nm(turn))} כותב/ת ${room.choice==='truth'?'שאלה':'משימה'}…</p>`;
+  }else if(ph==='do'){
+    h=`<span class="tag ${room.choice}">${room.choice==='truth'?'אמת':'חובה'}</span><div class="mut">${esc(nm(turn))} ל${esc(nm(tg))}</div><div class="q" id="qq"></div>`;
+    if(iTg)h+=`<div class="two"><button id="done" class="yel">סיימתי ✓</button><button id="chick">מוותר 🐔</button></div>`;
+    else h+=`<p class="mut">מחכים ש${esc(nm(tg))} ${room.choice==='truth'?'יענה':'יבצע'}…</p>`;
+  }
+  if(gone&&rev)h+=`<button id="skip" class="ghost">שחקן לא מחובר. דלגו לתור הבא</button>`;
+  if(a.querySelector('#qt')&&ph==='ask'&&iTurn&&rev)return; // keep the field being typed in
+  a.innerHTML=h;
+  const q=a.querySelector('#qq');if(q)q.textContent=room.q||'';
+  const on=(id,f)=>{const e=a.querySelector('#'+id);if(e)e.onclick=f};
+  on('spinB',spin);
+  a.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>send({t:'choose',v:b.dataset.ch}));
+  const qt=a.querySelector('#qt');if(qt){qt.value=draft;qt.oninput=()=>{draft=qt.value}}
+  on('idea',()=>{const l=BANK[room.level||'light'][room.choice],cur=qt.value;let x;do{x=l[Math.floor(Math.random()*l.length)]}while(x===cur&&l.length>1);qt.value=draft=x});
+  on('send',()=>{const v=qt.value.trim();if(!v){qt.focus();return}send({t:'send',v});draft=''});
+  on('done',()=>send({t:'finish',v:'done'}));on('chick',()=>send({t:'finish',v:'chicken'}));
+  on('skip',()=>send({t:'skip'}));
+}
+}
+</script>
+</body>
+</html>
