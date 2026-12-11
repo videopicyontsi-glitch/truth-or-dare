@@ -7,7 +7,7 @@
 <meta name="description" content="משחק אמת או חובה עם בקבוק מסתובב. כל אחד משחק מהטלפון שלו עם קוד חדר, בלי הרשמה.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#1a0610;--tbl:#2b0b1a;--card:#341024;--ink:#fff3f6;--mut:#c99aac;--pink:#ff3d7f;--yel:#ffd23f;--line:#4c1a33}
 *{box-sizing:border-box;min-width:0}
@@ -145,11 +145,13 @@ const BANK={
  }
 };
 
-/* ---------- connection layer: the host's phone holds the room, everyone else connects to it (PeerJS / WebRTC) ---------- */
-const PREFIX='emet-o-hova-r7k2-';
-const OPTS=window.PEER_OPTS||{};
-let peer=null,isHost=false,code=null,room=null,hostConn=null,joining=false,wake=null;
-const conns=new Map(); // host: conn -> player id
+/* ---------- connection layer: everyone talks through a public MQTT relay over WebSocket (works on any network).
+   The room creator's phone decides the game; the room state is kept on the relay, so reloads resume. ---------- */
+const NS='emetohova-r7k2/';
+const URLS=window.MQTT_URLS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const T=(c,k)=>NS+c+'/'+k;
+let cli=null,cliP=null,isHost=false,code=null,room=null,wake=null,seenMe=false,lastState=0,pend=null;
+const seenAt=new Map();
 let lastSpin=null,rot=0,revealAt=0,draft='';
 
 let me={};try{me=JSON.parse(localStorage.getItem('tod-me'))||{}}catch{}
@@ -168,45 +170,76 @@ const nm=id=>P(id)?.name||'מישהו';
 const here=id=>!!P(id)&&P(id).on!==false;
 function toast(t){if(!$('#game').classList.contains('hide')){const p=document.createElement('p');p.className='mut';p.textContent=t;$('#act').append(p)}else msg(t)}
 const busy=b=>{$('#create').disabled=b;$('#join').disabled=b};
-
 function nameOk(){const n=$('#nm').value.trim();if(!n){msg('קודם תכתבו שם');$('#nm').focus();return false}me.name=n.slice(0,16);save();return true}
-function killPeer(){try{peer&&peer.destroy()}catch{}peer=null;hostConn=null;conns.clear()}
+
+function connectBroker(){return new Promise((res,rej)=>{let i=0;
+  const next=()=>{if(i>=URLS.length){rej(new Error('no broker'));return}
+    const c=mqtt.connect(URLS[i++],{clientId:'tod_'+rid()+rid(),clean:true,reconnectPeriod:2000,connectTimeout:8000,keepalive:30});
+    let ok=false;const t=setTimeout(()=>{if(!ok){c.end(true);next()}},9000);
+    c.once('connect',()=>{ok=true;clearTimeout(t);res(c)});};
+  next();})}
+function ensure(){
+  if(!cliP)cliP=connectBroker().then(c=>{cli=c;
+    c.on('message',onMsg);c.on('offline',status);c.on('connect',status);c.on('close',status);return c}).catch(e=>{cliP=null;throw e});
+  return cliP;
+}
+function onMsg(topic,buf){
+  if(!code)return;const base=NS+code+'/';if(!topic.startsWith(base))return;
+  const k=topic.slice(base.length),s=new TextDecoder().decode(buf);
+  let d=null;if(s){try{d=JSON.parse(s)}catch{return}}
+  if(k==='state'){
+    lastState=Date.now();
+    if(pend){pend(d);return}
+    if(isHost)return;
+    if(!d||!d.room){leave(true,'מי שפתח את החדר סגר אותו');return}
+    room=d.room;
+    if(P(me.id))seenMe=true;else if(seenMe){leave(true,'הוצאת מהחדר');return}
+    status();render();
+  }else if(k==='act'&&isHost&&d)hostAct(d);
+}
+function fetchState(c,ms){return new Promise(res=>{
+  const t=setTimeout(()=>{pend=null;res(undefined)},ms);
+  pend=d=>{pend=null;clearTimeout(t);res(d)};
+  cli.subscribe(T(c,'state'),{qos:1});
+})}
+function status(){
+  if(!code){net('');return}
+  if(cli&&!cli.connected){net('אין חיבור לאינטרנט, מנסה שוב…');return}
+  if(!isHost&&Date.now()-lastState>40000){net('מי שפתח את החדר לא מחובר כרגע. מחכים לו…');return}
+  net('');
+}
 
 /* ----- host ----- */
-function hostRoom(c,restored,tries=0){
-  killPeer();isHost=true;code=c;
-  const p=new Peer(PREFIX+c,OPTS);peer=p;
-  p.on('open',()=>{
-    if(!restored)room={host:me.id,phase:'lobby',turn:me.id,level:'light',players:[{id:me.id,name:me.name,joined:Date.now(),done:0,chicken:0,on:true}]};
-    else room.players.forEach(x=>x.on=x.id===me.id);
-    net('');busy(false);keepAwake();broadcast();
-  });
-  p.on('connection',cn=>{
-    cn.on('data',d=>onHostData(cn,d));
-    cn.on('close',()=>{const id=conns.get(cn);conns.delete(cn);const x=P(id);if(x&&![...conns.values()].includes(id)){x.on=false;broadcast()}});
-    cn.on('error',e=>console.warn(e));
-  });
-  p.on('disconnected',()=>{if(peer===p&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch{}},1500)});
-  p.on('error',e=>{
-    if(peer!==p)return;
-    if(e.type==='unavailable-id'){
-      if(restored&&tries<20){net('משחזר את החדר…');setTimeout(()=>hostRoom(c,true,tries+1),3000);return}
-      if(!restored&&tries<6){hostRoom(String(1000+Math.floor(Math.random()*9000)),false,tries+1);return}
-    }
-    if(['network','server-error','socket-error','socket-closed'].includes(e.type)&&room){net('החיבור לרשת נפל, מנסה שוב…');return}
-    if(!room){killPeer();isHost=false;code=null;busy(false);msg('לא הצלחתי לפתוח חדר. בדקו את האינטרנט ונסו שוב.')}
-  });
-}
-function onHostData(cn,d){
-  if(!d||typeof d!=='object')return;
-  if(d.t==='join'){
-    const id=String(d.id||'').slice(0,40),name=String(d.name||'').trim().slice(0,16)||'שחקן';
-    if(!id)return;
-    let x=P(id);
-    if(!x){if(players().length>=16){cn.send({t:'full'});return}x={id,name,joined:Date.now(),done:0,chicken:0};room.players.push(x)}
-    x.name=name;x.on=true;conns.set(cn,id);broadcast();return;
+async function createRoom(){
+  busy(true);msg('פותח חדר…');
+  try{await ensure()}catch{busy(false);msg('אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.');return}
+  for(let t=0;t<5;t++){
+    const c=String(1000+Math.floor(Math.random()*9000));code=c;
+    const d=await fetchState(c,2500);
+    if(d&&d.room&&Date.now()-(d.at||0)<6*3600e3){cli.unsubscribe(T(c,'state'));continue}
+    room={host:me.id,phase:'lobby',turn:me.id,level:'light',players:[{id:me.id,name:me.name,joined:Date.now(),done:0,chicken:0,on:true}]};
+    becomeHost();return;
   }
-  const id=conns.get(cn);if(id&&P(id))apply(d,id);
+  code=null;busy(false);msg('לא הצלחתי לפתוח חדר, נסו שוב');
+}
+function becomeHost(){
+  isHost=true;seenMe=true;cli.subscribe(T(code,'act'),{qos:1});
+  const now=Date.now();players().forEach(p=>{if(p.id===me.id){p.on=true;p.name=me.name}else seenAt.set(p.id,now)});
+  try{localStorage.setItem('tod-room',code)}catch{}
+  keepAwake();busy(false);msg('');publish();
+}
+function hostAct(d){
+  const id=String(d.id||'').slice(0,40),a=d.a||{};if(!id)return;
+  seenAt.set(id,Date.now());
+  if(a.t==='join'){
+    const name=String(a.name||'').trim().slice(0,16)||'שחקן';
+    let x=P(id);
+    if(!x){if(players().length>=16)return;x={id,name,joined:Date.now(),done:0,chicken:0};room.players.push(x)}
+    x.name=name;x.on=true;publish();return;
+  }
+  const x=P(id);if(!x)return;
+  if(a.t==='ping'){if(x.on===false){x.on=true;publish()}return}
+  x.on=true;apply(a,id);
 }
 function apply(a,pid){
   const R=room;if(!R)return;
@@ -219,85 +252,77 @@ function apply(a,pid){
     case 'send':if(R.phase==='ask'&&R.turn===pid&&String(a.v||'').trim())Object.assign(R,{phase:'do',q:String(a.v).trim().slice(0,220)});break;
     case 'finish':if(R.phase==='do'&&R.target===pid){const x=P(pid),k=a.v==='chicken'?'chicken':'done';x[k]=(x[k]||0)+1;reset(pid)}break;
     case 'skip':{const nx=here(R.target)?R.target:here(R.turn)?R.turn:players().find(x=>x.on!==false)?.id;if(nx&&R.phase!=='lobby')reset(nx);break}
-    case 'kick':if(pid===R.host&&a.v!==R.host){for(const[cn,id]of conns)if(id===a.v){try{cn.send({t:'kicked'})}catch{}conns.delete(cn);setTimeout(()=>cn.close(),300)}R.players=R.players.filter(x=>x.id!==a.v)}break;
-    case 'leave':R.players=R.players.filter(x=>x.id!==pid);for(const[cn,id]of conns)if(id===pid)conns.delete(cn);break;
+    case 'kick':if(pid===R.host&&a.v!==R.host)R.players=R.players.filter(x=>x.id!==a.v);break;
+    case 'leave':if(pid!==R.host)R.players=R.players.filter(x=>x.id!==pid);break;
   }
   if(R.phase!=='lobby'&&R.phase!=='spin'&&!P(R.target))reset(here(R.turn)?R.turn:R.host);
   if(R.phase==='spin'&&!P(R.turn))reset(R.host);
-  broadcast();
+  publish();
 }
-function broadcast(){
-  try{localStorage.setItem('tod-host',JSON.stringify({code,room,at:Date.now()}))}catch{}
-  for(const cn of conns.keys())if(cn.open)try{cn.send({t:'state',room})}catch{}
+function publish(){
+  if(!cli||!code||!room)return;
+  cli.publish(T(code,'state'),JSON.stringify({room,at:Date.now()}),{qos:1,retain:true});
   render();
 }
 async function keepAwake(){try{if('wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>wake=null)}}catch{}}
 
 /* ----- guest ----- */
-function joinRoom(c,quiet){
+async function joinRoom(c,quiet){
   if(!/^\d{4}$/.test(c)){if(!quiet)msg('הקוד הוא 4 ספרות');return}
-  killPeer();isHost=false;code=c;joining=true;busy(true);if(!quiet)msg('מתחבר לחדר…');
-  const p=new Peer(OPTS);peer=p;
-  const fail=t=>{if(peer!==p)return;killPeer();code=null;joining=false;busy(false);try{localStorage.removeItem('tod-room')}catch{}show('home');msg(t)};
-  const to=setTimeout(()=>{if(joining&&peer===p)fail('לא הצלחתי להתחבר לחדר. בדקו את הקוד ושהחדר עדיין פתוח.')},15000);
-  p.on('open',()=>connect(p));
-  p.on('disconnected',()=>{if(peer===p&&!p.destroyed)setTimeout(()=>{try{p.reconnect()}catch{}},1500)});
-  p.on('error',e=>{
-    if(peer!==p)return;
-    if(e.type==='peer-unavailable'){if(joining){clearTimeout(to);fail(room?'החדר נסגר':'לא מצאתי חדר עם הקוד הזה')}else{net('המארח לא מחובר כרגע, מנסה שוב…');setTimeout(()=>peer===p&&connect(p),4000)}return}
-    if(joining&&!room){clearTimeout(to);fail('לא הצלחתי להתחבר. בדקו את האינטרנט ונסו שוב.')}
-    else net('החיבור נפל, מנסה שוב…');
-  });
+  busy(true);if(!quiet)msg('מתחבר לחדר…');
+  try{await ensure()}catch{busy(false);if(!quiet)msg('אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.');return}
+  code=c;const d=await fetchState(c,5000);
+  if(!d||!d.room){cli.unsubscribe(T(c,'state'));code=null;busy(false);try{localStorage.removeItem('tod-room')}catch{}if(!quiet)msg('לא מצאתי חדר עם הקוד הזה');return}
+  room=d.room;
+  if(room.host===me.id){becomeHost();return}
+  isHost=false;seenMe=!!P(me.id);
+  try{localStorage.setItem('tod-room',c)}catch{}
+  sendAct({t:'join',name:me.name});busy(false);msg('');status();render();
 }
-function connect(p){
-  if(peer!==p)return;
-  const cn=p.connect(PREFIX+code,{reliable:true});hostConn=cn;
-  cn.on('open',()=>{cn.send({t:'join',id:me.id,name:me.name});net('')});
-  cn.on('data',d=>{
-    if(!d||hostConn!==cn)return;
-    if(d.t==='state'){joining=false;busy(false);msg('');try{localStorage.setItem('tod-room',code)}catch{}room=d.room;if(!P(me.id)){leave(true,'יצאת מהחדר');return}render()}
-    else if(d.t==='kicked')leave(true,'הוצאת מהחדר');
-    else if(d.t==='closed')leave(true,'מי שפתח את החדר סגר אותו');
-    else if(d.t==='full')leave(true,'החדר מלא');
-  });
-  cn.on('close',()=>{if(hostConn===cn&&peer===p&&code){net('החיבור נפל, מתחבר מחדש…');setTimeout(()=>{if(hostConn===cn&&peer===p&&code)connect(p)},2500)}});
-}
-function send(a){
+function sendAct(a){
   if(isHost){apply(a,me.id);return}
-  if(hostConn&&hostConn.open){try{hostConn.send(a);return}catch{}}
-  toast('אין חיבור לחדר כרגע, נסו עוד רגע');
+  if(cli&&code){cli.publish(T(code,'act'),JSON.stringify({id:me.id,a}),{qos:1});if(!cli.connected)toast('אין חיבור כרגע. הפעולה תישלח כשהחיבור יחזור')}
 }
+const send=sendAct;
+setInterval(()=>{
+  if(!code||!cli||!room)return;
+  if(isHost){
+    const now=Date.now();players().forEach(p=>{if(p.id!==me.id)p.on=now-(seenAt.get(p.id)||0)<30000});
+    publish();
+  }else{
+    sendAct(P(me.id)?{t:'ping'}:{t:'join',name:me.name});
+    status();
+  }
+},8000);
 
 /* ----- leave / resume ----- */
 function leave(silent,why){
   if(!silent&&code){
     if(isHost&&!confirm('אם תצא, החדר ייסגר לכולם. לצאת?'))return;
-    if(isHost)for(const cn of conns.keys())try{cn.send({t:'closed'})}catch{}
-    else send({t:'leave'});
+    if(isHost)cli&&cli.publish(T(code,'state'),'',{qos:1,retain:true});
+    else sendAct({t:'leave'});
   }
-  const p=peer;peer=null;setTimeout(()=>{try{p&&p.destroy()}catch{}},400);
-  hostConn=null;conns.clear();
-  try{localStorage.removeItem('tod-room');localStorage.removeItem('tod-host')}catch{}
+  if(cli&&code)cli.unsubscribe([T(code,'state'),T(code,'act')]);
+  try{localStorage.removeItem('tod-room')}catch{}
   try{wake&&wake.release()}catch{}
-  code=null;room=null;isHost=false;joining=false;lastSpin=null;busy(false);net('');show('home');msg(why||'');
+  code=null;room=null;isHost=false;seenMe=false;lastSpin=null;pend=null;busy(false);net('');show('home');msg(why||'');
 }
 document.querySelectorAll('[data-leave]').forEach(b=>b.onclick=()=>leave(false));
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState!=='visible'||!peer)return;
-  if(isHost)keepAwake();
-  if(peer.disconnected&&!peer.destroyed)try{peer.reconnect()}catch{}
-  if(!isHost&&code&&(!hostConn||!hostConn.open)&&peer.open)connect(peer);
+  if(document.visibilityState!=='visible')return;
+  if(isHost&&code)keepAwake();
+  if(cli&&!cli.connected)try{cli.reconnect()}catch{}
+  if(!isHost&&code&&cli)sendAct({t:'ping'});
 });
-if(typeof Peer==='undefined'){busy(true);msg('לא הצלחתי לטעון את המשחק. בדקו את האינטרנט ורעננו.')}
-else if(me.name){
-  let h=null;try{h=JSON.parse(localStorage.getItem('tod-host'))}catch{}
+if(typeof mqtt==='undefined'){busy(true);msg('לא הצלחתי לטעון את המשחק. בדקו את האינטרנט ורעננו.')}
+else{
+  ensure().catch(()=>{});
   let g=null;try{g=localStorage.getItem('tod-room')}catch{}
-  if(h&&h.room&&h.room.host===me.id&&Date.now()-h.at<3*3600e3){room=h.room;busy(true);net('משחזר את החדר…');hostRoom(h.code,true)}
-  else if(g&&(!urlCode||urlCode===g))joinRoom(g,true);
+  if(me.name&&g&&(!urlCode||urlCode===g))joinRoom(g,true);
 }
 
 /* ---------- UI ---------- */
-$('#create').onclick=()=>{if(!nameOk())return;busy(true);msg('פותח חדר…');room=null;hostRoom(String(1000+Math.floor(Math.random()*9000)),false)};
+$('#create').onclick=()=>{if(!nameOk())return;createRoom()};
 $('#join').onclick=()=>nameOk()&&joinRoom($('#cd').value.trim());
 $('#cd').addEventListener('keydown',e=>{if(e.key==='Enter')$('#join').click()});
 $('#copy').onclick=async()=>{const u=location.href.split(/[?#]/)[0]+'?room='+code;const t=`בואו לשחק אמת או חובה! הקוד של החדר: ${code}\n${u}`;
