@@ -68,6 +68,9 @@ textarea{min-height:96px;resize:vertical}
 .score{margin-top:18px}.score h3{font-size:15px;color:var(--mut);margin:0 0 8px;font-weight:500}
 .srow{display:flex;justify-content:space-between;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}
 .srow span:last-child{white-space:nowrap}
+.last{background:var(--card);border:2px solid var(--line);border-radius:24px;padding:16px;text-align:center;display:grid;gap:8px;margin-bottom:12px}
+.last .q{font-size:19px}
+.ans{background:#12040b;border-radius:14px;padding:12px;font-size:19px;font-weight:500;overflow-wrap:anywhere;white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -113,6 +116,7 @@ textarea{min-height:96px;resize:vertical}
   <div class="table" id="table">
     <svg class="btl" id="btl" viewBox="0 0 60 200" aria-hidden="true"><use href="#bottle"/></svg>
   </div>
+  <div id="lastBox" aria-live="polite"></div>
   <div class="act" id="act" aria-live="polite"></div>
   <div class="score"><h3>לוח תוצאות: ✓ ביצע · 🐔 ויתר</h3><div id="score"></div></div>
 </section>
@@ -152,7 +156,7 @@ const URLS=window.MQTT_URLS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hiv
 const T=(c,k)=>NS+c+'/'+k;
 let cli=null,cliP=null,isHost=false,code=null,room=null,wake=null,seenMe=false,lastState=0,pend=null;
 const seenAt=new Map();
-let lastSpin=null,rot=0,revealAt=0,draft='';
+let lastSpin=null,rot=0,revealAt=0,draft='',ansDraft='';
 
 let me={};try{me=JSON.parse(localStorage.getItem('tod-me'))||{}}catch{}
 if(!me.id)me.id=rid()+Date.now().toString(36).slice(-4);
@@ -250,7 +254,7 @@ function apply(a,pid){
     case 'spin':if(R.phase==='spin'&&R.turn===pid&&a.target!==pid&&P(a.target))Object.assign(R,{phase:'choose',target:a.target,choice:null,q:null,spin:{id:rid(),rot:+a.rot||0}});break;
     case 'choose':if(R.phase==='choose'&&R.target===pid&&(a.v==='truth'||a.v==='dare'))Object.assign(R,{phase:'ask',choice:a.v});break;
     case 'send':if(R.phase==='ask'&&R.turn===pid&&String(a.v||'').trim())Object.assign(R,{phase:'do',q:String(a.v).trim().slice(0,220)});break;
-    case 'finish':if(R.phase==='do'&&R.target===pid){const x=P(pid),k=a.v==='chicken'?'chicken':'done';x[k]=(x[k]||0)+1;reset(pid)}break;
+    case 'finish':if(R.phase==='do'&&R.target===pid){const x=P(pid),k=a.v==='chicken'?'chicken':'done';x[k]=(x[k]||0)+1;R.last={id:rid(),from:R.turn,to:pid,choice:R.choice,q:R.q,ans:k==='done'?String(a.ans||'').trim().slice(0,300):'',chicken:k==='chicken'};reset(pid)}break;
     case 'skip':{const nx=here(R.target)?R.target:here(R.turn)?R.turn:players().find(x=>x.on!==false)?.id;if(nx&&R.phase!=='lobby')reset(nx);break}
     case 'kick':if(pid===R.host&&a.v!==R.host)R.players=R.players.filter(x=>x.id!==a.v);break;
     case 'leave':if(pid!==R.host)R.players=R.players.filter(x=>x.id!==pid);break;
@@ -374,6 +378,7 @@ function renderAct(rev){
   const a=$('#act'),ph=room.phase,turn=room.turn,tg=room.target,iTurn=turn===me.id,iTg=tg===me.id;
   const gone=(ph==='spin'&&!here(turn))||(ph!=='spin'&&(!here(tg)||!here(turn)));
   let h='';
+  const L=room.last,lastBox=L&&ph==='spin'&&rev?`<div class="last"><span class="tag ${L.choice}">${L.choice==='truth'?'אמת':'חובה'}</span><div class="mut">${esc(nm(L.from))} שאל/ה את ${esc(nm(L.to))}:</div><div class="q">${esc(L.q)}</div><div class="ans">${L.chicken?'🐔 ויתר/ה':L.ans?esc(L.ans):'✓ ביצע/ה'}</div></div>`:'';
   if(ph==='spin'||!rev){
     if(!rev)h=`<div class="big">הבקבוק מסתובב…</div>`;
     else if(iTurn)h=`<div class="big">התור שלך!</div><button id="spinB" class="pri" style="min-height:64px;font-size:22px">סובב את הבקבוק</button>`;
@@ -389,11 +394,14 @@ function renderAct(rev){
     else h=`${tag}<div class="big">${esc(nm(tg))} בחר/ה ${room.choice==='truth'?'אמת':'חובה'}</div><p class="mut">${esc(nm(turn))} כותב/ת ${room.choice==='truth'?'שאלה':'משימה'}…</p>`;
   }else if(ph==='do'){
     h=`<span class="tag ${room.choice}">${room.choice==='truth'?'אמת':'חובה'}</span><div class="mut">${esc(nm(turn))} ל${esc(nm(tg))}</div><div class="q" id="qq"></div>`;
-    if(iTg)h+=`<div class="two"><button id="done" class="yel">סיימתי ✓</button><button id="chick">מוותר 🐔</button></div>`;
+    if(iTg&&room.choice==='truth')h+=`<textarea id="at" maxlength="300" placeholder="כתוב/י את התשובה שלך"></textarea><div class="two"><button id="ansB" class="yel">שלח תשובה</button><button id="chick">מוותר 🐔</button></div>`;
+    else if(iTg)h+=`<div class="two"><button id="done" class="yel">ביצעתי ✓</button><button id="chick">מוותר 🐔</button></div>`;
     else h+=`<p class="mut">מחכים ש${esc(nm(tg))} ${room.choice==='truth'?'יענה':'יבצע'}…</p>`;
   }
   if(gone&&rev)h+=`<button id="skip" class="ghost">שחקן לא מחובר. דלגו לתור הבא</button>`;
   if(a.querySelector('#qt')&&ph==='ask'&&iTurn&&rev)return; // keep the field being typed in
+  if(a.querySelector('#at')&&ph==='do'&&iTg&&rev)return;
+  $('#lastBox').innerHTML=lastBox;
   a.innerHTML=h;
   const q=a.querySelector('#qq');if(q)q.textContent=room.q||'';
   const on=(id,f)=>{const e=a.querySelector('#'+id);if(e)e.onclick=f};
@@ -402,7 +410,9 @@ function renderAct(rev){
   const qt=a.querySelector('#qt');if(qt){qt.value=draft;qt.oninput=()=>{draft=qt.value}}
   on('idea',()=>{const l=BANK[room.level||'light'][room.choice],cur=qt.value;let x;do{x=l[Math.floor(Math.random()*l.length)]}while(x===cur&&l.length>1);qt.value=draft=x});
   on('send',()=>{const v=qt.value.trim();if(!v){qt.focus();return}send({t:'send',v});draft=''});
-  on('done',()=>send({t:'finish',v:'done'}));on('chick',()=>send({t:'finish',v:'chicken'}));
+  on('done',()=>send({t:'finish',v:'done'}));
+  const at=a.querySelector('#at');if(at){at.value=ansDraft;at.oninput=()=>{ansDraft=at.value}}
+  on('ansB',()=>{const v=at.value.trim();if(!v){at.focus();return}send({t:'finish',v:'done',ans:v});ansDraft=''});on('chick',()=>send({t:'finish',v:'chicken'}));
   on('skip',()=>send({t:'skip'}));
 }
 }
